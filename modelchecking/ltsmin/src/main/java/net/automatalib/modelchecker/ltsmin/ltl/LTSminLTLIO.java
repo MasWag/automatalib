@@ -16,11 +16,17 @@
 package net.automatalib.modelchecker.ltsmin.ltl;
 
 import java.util.Collection;
+import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import de.learnlib.tooling.annotation.builder.GenerateBuilder;
+import net.automatalib.automaton.graph.TransitionEdge;
+import net.automatalib.exception.FormatException;
 import net.automatalib.modelchecker.ltsmin.LTSminIO;
+import net.automatalib.modelchecker.ltsmin.LTSminLTLParser;
 import net.automatalib.modelchecking.Lasso.MealyLasso;
+import net.automatalib.serialization.etf.writer.Mealy2ETFWriterIO;
 
 /**
  * An LTL model checker using LTSmin for Mealy machines using synchronous edge semantics.
@@ -32,13 +38,46 @@ import net.automatalib.modelchecking.Lasso.MealyLasso;
  */
 public class LTSminLTLIO<I, O> extends AbstractLTSminLTLMealy<I, O> implements LTSminIO<I, O, MealyLasso<I, O>> {
 
-    @GenerateBuilder(defaults = BuilderDefaults.class)
+    private final Mealy2ETFWriterIO<I, O> writer;
+
     public LTSminLTLIO(boolean keepFiles,
                        Function<String, I> string2Input,
                        Function<String, O> string2Output,
                        int minimumUnfolds,
                        double multiplier,
                        Collection<? super O> skipOutputs) {
+        this(keepFiles,
+             string2Input,
+             string2Output,
+             minimumUnfolds,
+             multiplier,
+             skipOutputs,
+             Map.of(),
+             Map.of(),
+             Map.of());
+    }
+
+    @GenerateBuilder(defaults = BuilderDefaults.class)
+    public LTSminLTLIO(boolean keepFiles,
+                       Function<String, I> string2Input,
+                       Function<String, O> string2Output,
+                       int minimumUnfolds,
+                       double multiplier,
+                       Collection<? super O> skipOutputs,
+                       Map<String, ? extends Function<? super O, ?>> outputLabels,
+                       Map<String, ? extends Function<Integer, ?>> stateLabels,
+                       Map<String, ? extends BiFunction<Integer, TransitionEdge<I, O>, ?>> transitionLabels) {
         super(keepFiles, string2Input, string2Output, minimumUnfolds, multiplier, skipOutputs);
+        this.writer = Mealy2ETFWriterIO.withLabels(stateLabels, transitionLabels, outputLabels);
+    }
+
+    @Override
+    public Mealy2ETFWriterIO<I, O> getETFWriter() {
+        return writer;
+    }
+
+    @Override
+    protected void verifyFormula(String formula) throws FormatException {
+        LTSminLTLParser.requireValidIOFormula(formula, writer.getLabelNames());
     }
 }

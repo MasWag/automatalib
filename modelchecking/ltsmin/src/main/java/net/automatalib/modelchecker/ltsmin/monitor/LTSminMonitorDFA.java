@@ -18,16 +18,20 @@ package net.automatalib.modelchecker.ltsmin.monitor;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import de.learnlib.tooling.annotation.builder.GenerateBuilder;
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.fsa.impl.CompactDFA;
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.exception.FormatException;
 import net.automatalib.exception.ModelCheckingException;
 import net.automatalib.modelchecker.ltsmin.AbstractLTSmin;
 import net.automatalib.modelchecker.ltsmin.LTSminDFA;
 import net.automatalib.modelchecker.ltsmin.LTSminLTLParser;
+import net.automatalib.serialization.etf.writer.DFA2ETFWriter;
 import net.automatalib.serialization.fsm.parser.FSM2DFAParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.slf4j.Logger;
@@ -44,14 +48,29 @@ public class LTSminMonitorDFA<I> extends AbstractLTSminMonitor<I, DFA<?, I>, DFA
 
     private static final Logger LOGGER = LoggerFactory.getLogger(LTSminMonitorDFA.class);
 
-    @GenerateBuilder(defaults = BuilderDefaults.class)
+    private final DFA2ETFWriter<I> writer;
+
     public LTSminMonitorDFA(boolean keepFiles, Function<String, I> string2Input) {
+        this(keepFiles, string2Input, Map.of(), Map.of());
+    }
+
+    @GenerateBuilder(defaults = BuilderDefaults.class)
+    public LTSminMonitorDFA(boolean keepFiles,
+                            Function<String, I> string2Input,
+                            Map<String, ? extends Function<Integer, ?>> stateLabels,
+                            Map<String, ? extends BiFunction<Integer, TransitionEdge<I, Integer>, ?>> transitionLabels) {
         super(keepFiles, string2Input);
+        this.writer = DFA2ETFWriter.withLabels(stateLabels, transitionLabels);
+    }
+
+    @Override
+    public DFA2ETFWriter<I> getETFWriter() {
+        return writer;
     }
 
     @Override
     protected void verifyFormula(String formula) throws FormatException {
-        LTSminLTLParser.requireValidLetterFormula(formula);
+        LTSminLTLParser.requireValidLetterFormula(formula, writer.getLabelNames());
     }
 
     /**

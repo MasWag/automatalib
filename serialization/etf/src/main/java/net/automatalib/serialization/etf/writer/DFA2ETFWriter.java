@@ -15,119 +15,44 @@
  */
 package net.automatalib.serialization.etf.writer;
 
-import java.io.OutputStream;
-import java.io.PrintWriter;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.IntUnaryOperator;
 
-import net.automatalib.alphabet.Alphabet;
-import net.automatalib.automaton.concept.StateIDs;
 import net.automatalib.automaton.fsa.DFA;
-import net.automatalib.common.util.IOUtil;
+import net.automatalib.automaton.graph.TransitionEdge;
 
 /**
  * Write a DFA to ETF.
  *
- * @param <I> the input type.
+ * @param <I> the input type
  */
 public final class DFA2ETFWriter<I> extends AbstractETFWriter<I, DFA<?, I>> {
 
-    private static final DFA2ETFWriter<?> INSTANCE = new DFA2ETFWriter<>();
+    private static final DFA2ETFWriter<?> INSTANCE = withLabels(Map.of(), Map.of());
 
-    private DFA2ETFWriter() {
-        // prevent instantiation
-    }
+    private final Map<String, BiFunction<Integer, Boolean, ?>> stateLabels;
+    private final Map<String, BiFunction<Integer, TransitionEdge<I, Integer>, ?>> transitionLabels;
+    private final Set<String> labelNames;
 
-    /**
-     * Writes the type of the edge. A DFA edge contains one label, named 'letter', of type 'letter'.
-     *
-     * @param pw the Writer.
-     */
-    @Override
-    protected void writeEdge(PrintWriter pw) {
-        pw.println("begin edge");
-        pw.println("letter:letter");
-        pw.println("end edge");
-    }
-
-    /**
-     * Write DFA specific parts in the ETF.
-     * <p>
-     *  - initial state,
-     *  - the valuations for the state 'id',
-     *  - the letters in the alphabet,
-     *  - the transitions,
-     *  - the state labels (rejecting/accepting),
-     *  - the mapping from states to state labels.
-     *
-     * @param pw the Writer.
-     * @param dfa the DFA to write.
-     * @param inputs the alphabet.
-     */
-    @Override
-    protected void writeETF(PrintWriter pw, DFA<?, I> dfa, Alphabet<I> inputs) {
-        writeETFInternal(pw, dfa, inputs);
-    }
-
-    private <S> void writeETFInternal(PrintWriter pw, DFA<S, I> dfa, Alphabet<I> inputs) {
-        final StateIDs<S> stateIDs = dfa.stateIDs();
-
-        // write the initial state
-        final S init = dfa.getInitialState();
-        if (init != null) {
-            pw.println("begin init");
-            pw.printf("%d%n", stateIDs.getStateId(init));
-            pw.println("end init");
-        }
-
-        // write the valuations of the state ids
-        pw.println("begin sort id");
-        dfa.getStates().forEach(s -> pw.printf("\"%s\"%n", s));
-        pw.println("end sort");
-
-        // write the letters from the alphabet
-        pw.println("begin sort letter");
-        for (I i : inputs) {
-            pw.print("\"");
-            pw.print(i);
-            pw.println("\"");
-        }
-        pw.println("end sort");
-
-        // write the transitions
-        pw.println("begin trans");
-        for (S s : dfa.getStates()) {
-            for (I i : inputs) {
-                S t = dfa.getSuccessor(s, i);
-                if (t != null) {
-                    pw.printf(
-                            "%d/%d %d%n",
-                            stateIDs.getStateId(s),
-                            stateIDs.getStateId(t),
-                            inputs.getSymbolIndex(i));
-                }
-            }
-        }
-        pw.println("end trans");
-
-        // write the two state label valuations
-        pw.println("begin sort label");
-        pw.println("\"reject\"");
-        pw.println("\"accept\"");
-        pw.println("end sort");
-
-        // write the state labels for each state, e.g. whether it is accepting/rejecting.
-        pw.println("begin map label:label");
-        for (S s : dfa.getStates()) {
-            final int stateId = stateIDs.getStateId(s);
-            pw.printf("%d %d%n", stateId, dfa.isAccepting(s) ? 1 : 0);
-        }
-        pw.println("end map");
-    }
-
-    @Override
-    public void writeModel(OutputStream os, DFA<?, I> model, Alphabet<I> alphabet) {
-        try (PrintWriter pw = new PrintWriter(IOUtil.asNonClosingUTF8Writer(os))) {
-            write(pw, model, alphabet);
-        }
+    private DFA2ETFWriter(Map<String, BiFunction<Integer, Boolean, ?>> stateLabels,
+                          Map<String, BiFunction<Integer, TransitionEdge<I, Integer>, ?>> transitionLabels,
+                          Set<String> labelNames,
+                          IntUnaryOperator stateIds) {
+        super(new Labels<>(transitionLabels, (pw, data) -> {
+            final Map<String, Collection<?>> sorts =
+                    Map.of("letter", data.alphabet, "label", List.of("reject", "accept"));
+            writeDeterministic(pw, data.model, data.alphabet, stateLabels, transitionLabels, stateIds,
+                               (unused, target) -> stateIds.applyAsInt(target), sorts, true);
+        }));
+        this.stateLabels = stateLabels;
+        this.transitionLabels = transitionLabels;
+        this.labelNames = labelNames;
     }
 
     @SuppressWarnings("unchecked")
@@ -135,4 +60,43 @@ public final class DFA2ETFWriter<I> extends AbstractETFWriter<I, DFA<?, I>> {
         return (DFA2ETFWriter<I>) INSTANCE;
     }
 
+    /**
+     * Adds labels to the acceptance map and letter column. The transition of an edge is the successor id.
+     *
+     * @param stateLabels functions of the state id
+     * @param transitionLabels functions of the source id, input and successor id
+     * @param <I> input type
+     * @return the configured writer
+     */
+    public static <I> DFA2ETFWriter<I> withLabels(
+            Map<String, ? extends Function<Integer, ?>> stateLabels,
+            Map<String, ? extends BiFunction<Integer, TransitionEdge<I, Integer>, ?>> transitionLabels) {
+        final Set<String> names = checkAdditionalLabels(stateLabels, transitionLabels);
+        final Map<String, BiFunction<Integer, Boolean, ?>> states = new LinkedHashMap<>();
+        states.put("label", (id, accepting) -> accepting ? "accept" : "reject");
+        stateLabels.forEach((name, function) -> states.put(name, (id, unused) -> function.apply(id)));
+        final Map<String, BiFunction<Integer, TransitionEdge<I, Integer>, ?>> edges = new LinkedHashMap<>();
+        edges.put("letter", (s, edge) -> edge.input());
+        edges.putAll(transitionLabels);
+        return new DFA2ETFWriter<>(states, edges, names, IntUnaryOperator.identity());
+    }
+
+    /**
+     * Returns the additional label names allowed in formulae.
+     *
+     * @return the names of the configured state and transition labels
+     */
+    public Set<String> getLabelNames() {
+        return labelNames;
+    }
+
+    /**
+     * Adapts label functions to the state numbering of a filtered copy.
+     *
+     * @param ids mapping from the serialized DFA's state ids to the original state ids used by the label functions
+     * @return a writer for a renumbered copy of the DFA
+     */
+    public DFA2ETFWriter<I> withStateIds(IntUnaryOperator ids) {
+        return new DFA2ETFWriter<>(stateLabels, transitionLabels, labelNames, ids);
+    }
 }

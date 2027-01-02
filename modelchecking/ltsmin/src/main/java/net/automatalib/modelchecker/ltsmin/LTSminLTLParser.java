@@ -16,6 +16,8 @@
 package net.automatalib.modelchecker.ltsmin;
 
 import java.io.StringReader;
+import java.util.HashSet;
+import java.util.Set;
 
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.transducer.MealyMachine;
@@ -39,6 +41,7 @@ import org.slf4j.LoggerFactory;
  *     <li>'letter' checks that each register is named "letter". This is used by {@link DFA}-based hypotheses and {@link MealyMachine}-based hypotheses with alternating input/output labels.</li>
  *     <li>'io' checks that each register is named "input" or "output". This is used by {@link MealyMachine}-based hypotheses with synchronous labeling.</li>
  * </ul>
+ * Overloads accepting a set of additional label names also allow those state and transition labels.
  */
 public final class LTSminLTLParser {
 
@@ -60,15 +63,19 @@ public final class LTSminLTLParser {
      * @see Mealy2ETFWriterAlternating
      */
     public static String requireValidLetterFormula(String formula) throws FormatException {
-        final InternalLTSminLTLParser parser = new InternalLTSminLTLParser(new StringReader(formula));
+        return requireValidLetterFormula(formula, Set.of());
+    }
 
-        try {
-            parser.letterFormula();
-        } catch (ParseException | TokenMgrError e) {
-            throw new FormatException("Given formula does not adhere to expected format", e);
-        }
-
-        return formula;
+    /**
+     * Checks a letter formula against the built-in and additional ETF labels.
+     *
+     * @param formula formula to validate
+     * @param labels additional state and transition labels
+     * @return the validated formula
+     * @throws FormatException if the syntax is invalid or a referenced label is undeclared
+     */
+    public static String requireValidLetterFormula(String formula, Set<String> labels) throws FormatException {
+        return requireValidFormula(formula, Set.of("letter"), labels);
     }
 
     /**
@@ -84,8 +91,19 @@ public final class LTSminLTLParser {
      * @see Mealy2ETFWriterAlternating
      */
     public static boolean isValidLetterFormula(String formula) {
+        return isValidLetterFormula(formula, Set.of());
+    }
+
+    /**
+     * Checks the syntax and declared label names of a letter formula.
+     *
+     * @param formula formula to validate
+     * @param labels additional state and transition labels
+     * @return whether the formula is valid
+     */
+    public static boolean isValidLetterFormula(String formula, Set<String> labels) {
         try {
-            requireValidLetterFormula(formula);
+            requireValidLetterFormula(formula, labels);
         } catch (FormatException fe) {
             LOGGER.debug("Couldn't parse formula", fe);
             return false;
@@ -107,15 +125,19 @@ public final class LTSminLTLParser {
      * @see Mealy2ETFWriterIO
      */
     public static String requireValidIOFormula(String formula) throws FormatException {
-        final InternalLTSminLTLParser parser = new InternalLTSminLTLParser(new StringReader(formula));
+        return requireValidIOFormula(formula, Set.of());
+    }
 
-        try {
-            parser.ioFormula();
-        } catch (ParseException | TokenMgrError e) {
-            throw new FormatException("Given formula does not adhere to expected format", e);
-        }
-
-        return formula;
+    /**
+     * Checks an IO formula against the built-in and additional ETF labels.
+     *
+     * @param formula formula to validate
+     * @param labels additional state and transition labels
+     * @return the validated formula
+     * @throws FormatException if the syntax is invalid or a referenced label is undeclared
+     */
+    public static String requireValidIOFormula(String formula, Set<String> labels) throws FormatException {
+        return requireValidFormula(formula, Set.of("input", "output"), labels);
     }
 
     /**
@@ -129,8 +151,19 @@ public final class LTSminLTLParser {
      * @see Mealy2ETFWriterIO
      */
     public static boolean isValidIOFormula(String formula) {
+        return isValidIOFormula(formula, Set.of());
+    }
+
+    /**
+     * Checks the syntax and declared label names of an IO formula.
+     *
+     * @param formula formula to validate
+     * @param labels additional state and transition labels
+     * @return whether the formula is valid
+     */
+    public static boolean isValidIOFormula(String formula, Set<String> labels) {
         try {
-            requireValidIOFormula(formula);
+            requireValidIOFormula(formula, labels);
         } catch (FormatException fe) {
             LOGGER.debug("Couldn't parse formula", fe);
             return false;
@@ -139,4 +172,16 @@ public final class LTSminLTLParser {
         return true;
     }
 
+    private static String requireValidFormula(String formula, Set<String> builtIns, Set<String> labels)
+            throws FormatException {
+        final Set<String> names = new HashSet<>(builtIns);
+        names.addAll(labels);
+        final InternalLTSminLTLParser parser = new InternalLTSminLTLParser(new StringReader(formula));
+        try {
+            parser.formula(names);
+        } catch (ParseException | TokenMgrError e) {
+            throw new FormatException("Given formula does not adhere to expected format", e);
+        }
+        return formula;
+    }
 }

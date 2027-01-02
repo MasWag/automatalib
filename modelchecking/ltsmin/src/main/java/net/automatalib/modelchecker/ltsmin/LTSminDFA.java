@@ -22,8 +22,8 @@ import java.util.Collection;
 import net.automatalib.alphabet.Alphabet;
 import net.automatalib.alphabet.impl.Alphabets;
 import net.automatalib.automaton.fsa.DFA;
-import net.automatalib.automaton.fsa.MutableDFA;
 import net.automatalib.automaton.fsa.impl.CompactDFA;
+import net.automatalib.common.util.mapping.Mapping;
 import net.automatalib.exception.ModelCheckingException;
 import net.automatalib.modelchecking.ModelChecker;
 import net.automatalib.serialization.etf.writer.DFA2ETFWriter;
@@ -95,13 +95,23 @@ public interface LTSminDFA<I, R> extends LTSmin<I, DFA<?, I>, R>, ModelChecker.D
         }
 
         // remove all rejecting states
-        final MutableDFA<?, I> copy = new CompactDFA<>(alphabet, dfa.size());
-        AutomatonLowLevelCopy.copy(AutomatonCopyMethod.STATE_BY_STATE,
-                                   dfa,
-                                   inputs,
-                                   copy,
-                                   dfa::isAccepting,
-                                   (s, i, t) -> true);
-        DFA2ETFWriter.<I>getInstance().writeModel(etf, copy, alphabet);
+        final CompactDFA<I> copy = new CompactDFA<>(alphabet, dfa.size());
+        final Mapping<S, Integer> mapping = AutomatonLowLevelCopy.copy(AutomatonCopyMethod.STATE_BY_STATE,
+                                                                      dfa,
+                                                                      inputs,
+                                                                      copy,
+                                                                      dfa::isAccepting,
+                                                                      (s, i, t) -> true);
+        final DFA2ETFWriter<I> writer = getETFWriter();
+        if (writer.getLabelNames().isEmpty()) {
+            writer.writeModel(etf, copy, alphabet);
+        } else {
+            final int[] ids = LTSminUtil.originalIds(dfa, mapping, copy.size());
+            writer.withStateIds(i -> ids[i]).writeModel(etf, copy, alphabet);
+        }
+    }
+
+    default DFA2ETFWriter<I> getETFWriter() {
+        return DFA2ETFWriter.getInstance();
     }
 }

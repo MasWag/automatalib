@@ -19,6 +19,7 @@ import java.util.Collection;
 
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.transducer.MealyMachine;
+import net.automatalib.automaton.transducer.MooreMachine;
 import net.automatalib.exception.ModelCheckingException;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
@@ -57,6 +58,9 @@ public interface ModelChecker<I, M, P, R> {
 
     @FunctionalInterface
     interface DFAModelChecker<I, P, R> extends ModelChecker<I, DFA<?, I>, P, R> {}
+
+    @FunctionalInterface
+    interface MooreModelChecker<I, O, P, R> extends ModelChecker<I, MooreMachine<?, I, ?, O>, P, R> {}
 
     /**
      * A model checker for Mealy machines. Key about the {@link MealyMachine} type here is that it may not be

@@ -160,11 +160,11 @@ public abstract class AbstractLTSmin<I, A, R> implements LTSmin<I, A, R> {
             try {
                 // write to the ETF file
                 automaton2ETF(hypothesis, inputs, etf);
-            } catch (ModelCheckingException mce) {
+            } catch (IOException | IllegalArgumentException | ModelCheckingException e) {
                 if (!keepFiles && !etf.delete()) {
                     logFileWarning(etf);
                 }
-                throw mce;
+                throw e;
             }
         } catch (IOException ioe) {
             throw new ModelCheckingException(ioe);
@@ -253,10 +253,16 @@ public abstract class AbstractLTSmin<I, A, R> implements LTSmin<I, A, R> {
                     convertCommandLine.add("-v");
                 }
 
-                final int convertExitValue = runCommandLine(convertCommandLine);
+                boolean converted = false;
+                try {
+                    converted = runCommandLine(convertCommandLine) == 0;
+                } finally {
+                    if (!converted && !keepFiles && !fsm.delete()) {
+                        logFileWarning(fsm);
+                    }
+                }
 
-                // check the conversion is successful
-                if (convertExitValue != 0) {
+                if (!converted) {
                     throw new ModelCheckingException(
                             "Could not convert GCF to FSM. Enable debug logging to see LTSmin's debug information.");
                 }
@@ -290,7 +296,7 @@ public abstract class AbstractLTSmin<I, A, R> implements LTSmin<I, A, R> {
         }
     }
 
-    private static void logFileWarning(File file) {
+    static void logFileWarning(File file) {
         LOGGER.warn("Could not delete file: '{}'", file.getAbsolutePath());
     }
 }

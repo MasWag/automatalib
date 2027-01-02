@@ -18,8 +18,11 @@ package net.automatalib.modelchecker.ltsmin.monitor;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.modelchecker.ltsmin.AbstractLTSmin;
 import net.automatalib.modelchecker.ltsmin.LTSminVersion;
 import org.checkerframework.checker.initialization.qual.UnknownInitialization;
@@ -71,6 +74,18 @@ public abstract class AbstractLTSminMonitor<I, A, R> extends AbstractLTSmin<I, A
 
         static <O> Collection<? super O> skipOutputs() {
             return Collections.emptyList();
+        }
+
+        static Map<String, ? extends Function<Integer, ?>> stateLabels() {
+            return Map.of();
+        }
+
+        static <I, T> Map<String, ? extends BiFunction<Integer, TransitionEdge<I, T>, ?>> transitionLabels() {
+            return Map.of();
+        }
+
+        static <O> Map<String, ? extends Function<? super O, ?>> outputLabels() {
+            return Collections.emptyMap();
         }
     }
 }

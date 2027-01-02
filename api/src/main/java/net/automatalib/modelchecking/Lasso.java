@@ -21,6 +21,7 @@ import net.automatalib.automaton.concept.DeterministicOutputAutomaton;
 import net.automatalib.automaton.concept.InputAlphabetHolder;
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.transducer.MealyMachine;
+import net.automatalib.automaton.transducer.MooreMachine;
 import net.automatalib.word.Word;
 
 /**
@@ -105,4 +106,12 @@ public interface Lasso<I, D> extends DeterministicOutputAutomaton<Integer, I, In
      *         the output type
      */
     interface MealyLasso<I, O> extends Lasso<I, Word<O>>, MealyMachine<Integer, I, Integer, O> {}
+
+    /**
+     * A lasso for a {@link MooreMachine}. Its output includes the initial state output.
+     *
+     * @param <I> input type
+     * @param <O> output type
+     */
+    interface MooreLasso<I, O> extends Lasso<I, Word<O>>, MooreMachine<Integer, I, Integer, O> {}
 }

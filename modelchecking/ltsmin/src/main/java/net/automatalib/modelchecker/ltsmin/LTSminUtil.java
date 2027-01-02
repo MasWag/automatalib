@@ -19,8 +19,11 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.file.Paths;
 
+import net.automatalib.automaton.Automaton;
+import net.automatalib.automaton.concept.StateIDs;
 import net.automatalib.common.setting.AutomataLibProperty;
 import net.automatalib.common.setting.AutomataLibSettings;
+import net.automatalib.common.util.mapping.Mapping;
 import net.automatalib.common.util.process.ProcessUtil;
 import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -188,5 +191,18 @@ public final class LTSminUtil {
             LOGGER.debug(String.format("Could not execute command '%s'", bin), e);
             return null;
         }
+    }
+
+    // The filtered copies used by the model checkers may remove states and renumber the remaining ones.
+    static <S> int[] originalIds(Automaton<S, ?, ?> original, Mapping<S, Integer> mapping, int size) {
+        final int[] result = new int[size];
+        final StateIDs<S> ids = original.stateIDs();
+        for (S state : original.getStates()) {
+            final Integer copy = mapping.get(state);
+            if (copy != null) {
+                result[copy] = ids.getStateId(state);
+            }
+        }
+        return result;
     }
 }

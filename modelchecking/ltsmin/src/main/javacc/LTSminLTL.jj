@@ -25,6 +25,8 @@ PARSER_BEGIN(InternalLTSminLTLParser)
 
 package net.automatalib.modelchecker.ltsmin;
 
+import java.util.Set;
+
 class InternalLTSminLTLParser {}
 
 PARSER_END(InternalLTSminLTLParser)
@@ -49,16 +51,14 @@ TOKEN:
 }
 <IN_LABEL> TOKEN:
 {
-	< LABEL: ("\\\"" | ~["\""])+ >
+	< LABEL: ("\\\"" | "\\\\" | ~["\""])+ >
 |	< END_LABEL: "\"" > : DEFAULT
 }
 
 TOKEN:
 {
 // atoms
-	< LETTER_LABEL: "letter" >
-|	< IO_LABEL: "input" | "output" >
-|	< ASSIGNMENT: "==" >
+	< ASSIGNMENT: "==" >
 |	< LBRACKET: "(" >
 |	< RBRACKET: ")" >
 // junctors
@@ -74,85 +74,38 @@ TOKEN:
 |	< RELEASE: "R" >
 }
 
-private void empty():
-{}
+TOKEN:
 {
-	{}
+// Keywords take precedence over identifiers of equal length.
+	< IDENTIFIER: ["a"-"z", "A"-"Z", "_"] (["a"-"z", "A"-"Z", "0"-"9", "_"])* >
 }
 
-private void letterAssignment():
+void formula(Set<String> names):
 {}
 {
-	<LETTER_LABEL> <ASSIGNMENT> <BEGIN_LABEL> (<LABEL>)? <END_LABEL>
+	expression(names) <EOF>
 }
 
-private void letterAtom():
+private void expression(Set<String> names):
 {}
 {
-	<TRUE> | <FALSE> | letterAssignment()
+	term(names) ((<AND> | <OR> | <IMPLICATION> | <EQUIVALENCE> | <UNTIL> | <RELEASE>) term(names))*
 }
 
-void letterFormula():
-{}
+private void term(Set<String> names):
 {
-	letterAtom() letterFormulaHelper() |
-	<LBRACKET> letterFormula() <RBRACKET> letterFormulaHelper() |
-	<NEGATION> letterFormula() letterFormulaHelper()|
-	<ALWAYS> letterFormula() letterFormulaHelper()|
-	<EVENTUALLY> letterFormula() letterFormulaHelper()|
-	<NEXT> letterFormula() letterFormulaHelper()
+	Token name;
 }
-
-/**
- * Helper-function to prevent left recursion.
- */
-private void letterFormulaHelper():
-{}
 {
-	<AND> letterFormula() letterFormulaHelper() |
-	<OR> letterFormula() letterFormulaHelper() |
-	<IMPLICATION> letterFormula() letterFormulaHelper() |
-	<EQUIVALENCE> letterFormula() letterFormulaHelper() |
-	<UNTIL> letterFormula() letterFormulaHelper() |
-	<RELEASE> letterFormula() letterFormulaHelper() |
-	empty()
-}
-
-
-private void ioAssignment():
-{}
-{
-	<IO_LABEL> <ASSIGNMENT> <BEGIN_LABEL> (<LABEL>)? <END_LABEL>
-}
-
-private void ioAtom():
-{}
-{
-	<TRUE> | <FALSE> | ioAssignment()
-}
-
-void ioFormula():
-{}
-{
-	ioAtom() ioFormulaHelper() |
-	<LBRACKET> ioFormula() <RBRACKET> ioFormulaHelper() |
-	<NEGATION> ioFormula() ioFormulaHelper()|
-	<ALWAYS> ioFormula() ioFormulaHelper()|
-	<EVENTUALLY> ioFormula() ioFormulaHelper()|
-	<NEXT> ioFormula() ioFormulaHelper()
-}
-
-/**
- * Helper-function to prevent left recursion.
- */
-private void ioFormulaHelper():
-{}
-{
-	<AND> ioFormula() ioFormulaHelper() |
-	<OR> ioFormula() ioFormulaHelper() |
-	<IMPLICATION> ioFormula() ioFormulaHelper() |
-	<EQUIVALENCE> ioFormula() ioFormulaHelper() |
-	<UNTIL> ioFormula() ioFormulaHelper() |
-	<RELEASE> ioFormula() ioFormulaHelper() |
-	empty()
+	(<NEGATION> | <ALWAYS> | <EVENTUALLY> | <NEXT>)*
+	(
+		<TRUE> | <FALSE> |
+		<LBRACKET> expression(names) <RBRACKET> |
+		name = <IDENTIFIER> <ASSIGNMENT> <BEGIN_LABEL> (<LABEL>)? <END_LABEL>
+		{
+			if (!names.contains(name.image)) {
+				throw new ParseException("Unknown label '" + name.image + "'");
+			}
+		}
+	)
 }

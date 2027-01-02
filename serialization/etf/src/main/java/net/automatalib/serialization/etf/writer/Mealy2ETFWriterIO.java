@@ -15,122 +15,102 @@
  */
 package net.automatalib.serialization.etf.writer;
 
-import java.io.OutputStream;
-import java.io.PrintWriter;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.IntUnaryOperator;
 
-import net.automatalib.alphabet.Alphabet;
-import net.automatalib.automaton.concept.StateIDs;
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.automaton.transducer.MealyMachine;
-import net.automatalib.common.util.IOUtil;
 
 /**
- * Write a Mealy machine with straightforward IO semantics.
+ * Write a Mealy machine with synchronous IO semantics.
  *
  * @param <I> the input type
  * @param <O> the output type
  */
 public final class Mealy2ETFWriterIO<I, O> extends AbstractETFWriter<I, MealyMachine<?, I, ?, O>> {
 
-    private static final Mealy2ETFWriterIO<?, ?> INSTANCE = new Mealy2ETFWriterIO<>();
+    private static final Mealy2ETFWriterIO<?, ?> INSTANCE = withOutputLabels(Map.of());
 
-    private Mealy2ETFWriterIO() {
-        // prevent instantiation
-    }
+    private final Map<String, BiFunction<Integer, Void, ?>> stateLabels;
+    private final Map<String, BiFunction<Integer, TransitionEdge<I, O>, ?>> transitionLabels;
+    private final Set<String> labelNames;
 
-    /**
-     * Write the edge type. An edge has two edge labels: input of type input, and output of type output.
-     *
-     * @param pw the Writer.
-     */
-    @Override
-    protected void writeEdge(PrintWriter pw) {
-        pw.println("begin edge");
-        pw.println("input:input");
-        pw.println("output:output");
-        pw.println("end edge");
-    }
-
-    /**
-     * Write ETF parts specific for Mealy machines with IO semantics.
-     * <p>
-     * Writes:
-     *  - the initial state,
-     *  - the valuations for the state ids,
-     *  - the transitions,
-     *  - the input alphabet (for the input labels on edges),
-     *  - the output alphabet (for the output labels on edges).
-     *
-     * @param pw the Writer.
-     * @param mealy the Mealy machine to write.
-     * @param inputs the alphabet.
-     */
-    @Override
-    protected void writeETF(PrintWriter pw, MealyMachine<?, I, ?, O> mealy, Alphabet<I> inputs) {
-        writeETFInternal(pw, mealy, inputs);
-    }
-
-    private <S, T> void writeETFInternal(PrintWriter pw, MealyMachine<S, I, T, O> mealy, Alphabet<I> inputs) {
-        final StateIDs<S> stateIDs = mealy.stateIDs();
-
-        // write the initial state
-        final S init = mealy.getInitialState();
-        if (init != null) {
-            pw.println("begin init");
-            pw.printf("%d%n", stateIDs.getStateId(init));
-            pw.println("end init");
-        }
-
-        // write the state ids
-        pw.println("begin sort id");
-        mealy.getStates().forEach(s -> pw.printf("\"%s\"%n", s));
-        pw.println("end sort");
-
-        // create a new (insertion stable) map that contains indices for the output alphabet
-        final Map<O, Integer> outputIndices = new LinkedHashMap<>();
-
-        // write the transitions
-        pw.println("begin trans");
-        for (S s : mealy.getStates()) {
-            for (I i : inputs) {
-                final T t = mealy.getTransition(s, i);
-                if (t != null) {
-                    final O o = mealy.getTransitionOutput(t);
-                    outputIndices.computeIfAbsent(o, ii -> outputIndices.size());
-                    final S n = mealy.getSuccessor(t);
-                    pw.printf("%s/%s %d %d%n",
-                              stateIDs.getStateId(s),
-                              stateIDs.getStateId(n),
-                              inputs.getSymbolIndex(i),
-                              outputIndices.get(o));
-                }
-            }
-        }
-        pw.println("end trans");
-
-        // write the letters in the input alphabet
-        pw.println("begin sort input");
-        inputs.forEach(i -> pw.printf("\"%s\"%n", i));
-        pw.println("end sort");
-
-        // write the letters in the output alphabet
-        pw.println("begin sort output");
-        for (O o : outputIndices.keySet()) {
-            pw.printf("\"%s\"%n", o);
-        }
-        pw.println("end sort");
-    }
-
-    @Override
-    public void writeModel(OutputStream os, MealyMachine<?, I, ?, O> model, Alphabet<I> alphabet) {
-        try (PrintWriter pw = new PrintWriter(IOUtil.asNonClosingUTF8Writer(os))) {
-            write(pw, model, alphabet);
-        }
+    private Mealy2ETFWriterIO(Map<String, BiFunction<Integer, Void, ?>> stateLabels,
+                              Map<String, BiFunction<Integer, TransitionEdge<I, O>, ?>> transitionLabels,
+                              Set<String> labelNames,
+                              IntUnaryOperator stateIds) {
+        super(new Labels<>(transitionLabels, (pw, data) ->
+                writeDeterministic(pw, data.model, data.alphabet, stateLabels, transitionLabels, stateIds,
+                                   (output, target) -> output, Map.of("input", data.alphabet), false)));
+        this.stateLabels = stateLabels;
+        this.transitionLabels = transitionLabels;
+        this.labelNames = labelNames;
     }
 
     @SuppressWarnings("unchecked")
     public static <I, O> Mealy2ETFWriterIO<I, O> getInstance() {
         return (Mealy2ETFWriterIO<I, O>) INSTANCE;
+    }
+
+    /**
+     * Adds an edge label for each function of the transition output. For example,
+     * {@code Map.of("first", o -> o.charAt(0))} exposes the first character of a string output.
+     *
+     * @param labels functions from outputs to edge label values
+     * @param <I> input type
+     * @param <O> output type
+     * @return the configured writer
+     */
+    public static <I, O> Mealy2ETFWriterIO<I, O> withOutputLabels(Map<String, ? extends Function<? super O, ?>> labels) {
+        return withLabels(Map.of(), Map.of(), labels);
+    }
+
+    /**
+     * Adds labels to the input and output columns. The transition of an edge is the Mealy output.
+     *
+     * @param stateLabels functions of the state id
+     * @param transitionLabels functions of the source id, input and output
+     * @param outputLabels functions of the output alone
+     * @param <I> input type
+     * @param <O> output type
+     * @return the configured writer
+     */
+    public static <I, O> Mealy2ETFWriterIO<I, O> withLabels(
+            Map<String, ? extends Function<Integer, ?>> stateLabels,
+            Map<String, ? extends BiFunction<Integer, TransitionEdge<I, O>, ?>> transitionLabels,
+            Map<String, ? extends Function<? super O, ?>> outputLabels) {
+        final Set<String> names = checkAdditionalLabels(stateLabels, transitionLabels, outputLabels);
+        final Map<String, BiFunction<Integer, Void, ?>> states = new LinkedHashMap<>();
+        stateLabels.forEach((name, function) -> states.put(name, (id, unused) -> function.apply(id)));
+        final Map<String, BiFunction<Integer, TransitionEdge<I, O>, ?>> edges = new LinkedHashMap<>();
+        // The FSM counterexample reader expects input and output in the first two columns.
+        edges.put("input", (s, edge) -> edge.input());
+        edges.put("output", (s, edge) -> edge.transition());
+        edges.putAll(transitionLabels);
+        outputLabels.forEach((name, function) -> edges.put(name, (s, edge) -> function.apply(edge.transition())));
+        return new Mealy2ETFWriterIO<>(states, edges, names, IntUnaryOperator.identity());
+    }
+
+    /**
+     * Returns the additional label names allowed in formulae.
+     *
+     * @return the names of the configured state and transition labels
+     */
+    public Set<String> getLabelNames() {
+        return labelNames;
+    }
+
+    /**
+     * Adapts label functions to the state numbering of a filtered copy.
+     *
+     * @param ids mapping from the serialized machine's state ids to the original state ids used by the label functions
+     * @return a writer for a renumbered copy of the machine
+     */
+    public Mealy2ETFWriterIO<I, O> withStateIds(IntUnaryOperator ids) {
+        return new Mealy2ETFWriterIO<>(stateLabels, transitionLabels, labelNames, ids);
     }
 }

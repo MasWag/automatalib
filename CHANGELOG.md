@@ -10,9 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 
 * Added the `automata-serialization-json` module for (de-)serializing various automaton types from/to JSON.
+* Added `UniversalAutomaton2ETFWriter` for exporting state and transition labels to ETF and `Moore2ETFWriterIO` for Moore machines. LTSmin's DFA and synchronous Mealy checkers can use these labels in LTL and monitor formulae. For structured Mealy and Moore outputs, `withOutputLabels` exposes individual components without enumerating matching output symbols.
+* Added `LTSminLTLMoore` and `LTSminMonitorMoore` for Moore machines. Both pair each input with its source state's output and return counterexamples that include the initial output.
 
 ### Changed
 
+* `Mealy2ETFWriterAlternating` now groups transitions by source state and writes the state ID sort before the transition section. Input and output letters retain separate indices.
+* The ETF writers now inherit `writeModel(OutputStream, ...)` from `AbstractETFWriter`. Recompile clients that call this method directly on `DFA2ETFWriter`, `Mealy2ETFWriterIO` or `Mealy2ETFWriterAlternating` to avoid `NoSuchMethodError` when upgrading from AutomataLib 13. Custom overrides in subclasses of `AbstractETFWriter` can no longer declare `IOException`.
 * `NearLinearEquivalenceTest` no longer supports the `ignoreUndefinedTransitions` option. The flag is incompatible with the underlying algorithm and the previous implementation may have missed separating words iff the flag was set to `true`.
 * `DeterministicEquivalenceTest` now supports an `ignoreUndefinedTransitions` flag for computing separating words on partial automata.
 

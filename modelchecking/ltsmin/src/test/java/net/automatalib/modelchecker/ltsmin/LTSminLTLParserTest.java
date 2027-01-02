@@ -17,6 +17,7 @@ package net.automatalib.modelchecker.ltsmin;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
@@ -32,10 +33,14 @@ public class LTSminLTLParserTest {
         formulae.add(new Object[] {"[] (letter == \"1\" -> X letter == \"2\")", true});
         formulae.add(new Object[] {"[] (output == \"1\" -> X output == \"2\")", false});
 
-        formulae.add(new Object[] {"![] letter == \"1\" && <> letter == \"2\")", true});
+        formulae.add(new Object[] {"![] letter == \"1\" && <> letter == \"2\"", true});
         formulae.add(new Object[] {"!([] ((letter == \"1\")) && <> (letter == \"2\"))", true});
         formulae.add(new Object[] {"![] letter == \"1 && <> letter == \"2\")", false});
         formulae.add(new Object[] {"![] letter == 1 && <> letter == \"2\")", false});
+        formulae.add(new Object[] {"[] (o_1 == \"1\")", false});
+        // like LTSmin, read keywords followed by letters as identifiers
+        formulae.add(new Object[] {"X letter == \"a\"", true});
+        formulae.add(new Object[] {"Xletter == \"a\"", false});
 
         return formulae.toArray(new Object[formulae.size()][]);
     }
@@ -52,6 +57,23 @@ public class LTSminLTLParserTest {
         formulae.add(new Object[] {"output == \"output with \\\" quotes\"", true});
         // test non-ascii labels
         formulae.add(new Object[] {"input == \"привет\" R output == \"عالم\"", true});
+        formulae.add(new Object[] {"X input == \"a\"", true});
+        return formulae.toArray(new Object[formulae.size()][]);
+    }
+
+    @DataProvider(name = "custom")
+    public Object[][] customFormulae() {
+        final List<Object[]> formulae = new ArrayList<>();
+        // test output labels
+        formulae.add(new Object[] {"[] (o_1 == \"a\" -> X (glucose2 == \"b\" U input == \"c\"))", true});
+        formulae.add(new Object[] {"X _o == \"a\" R !(o_1 == \"\")", true});
+        formulae.add(new Object[] {"o_1 == \"a\" && true", true});
+        formulae.add(new Object[] {"1o == \"a\"", false});
+        formulae.add(new Object[] {"o-1 == \"a\"", false});
+        formulae.add(new Object[] {"o_1 == a", false});
+        // like LTSmin, read keywords followed by letters as identifiers
+        formulae.add(new Object[] {"Xinput == \"a\"", true});
+        formulae.add(new Object[] {"Xinput", false});
 
         return formulae.toArray(new Object[formulae.size()][]);
     }
@@ -64,5 +86,12 @@ public class LTSminLTLParserTest {
     @Test(dataProvider = "io")
     public void testIOFormulae(String formula, boolean expectedValidity) {
         Assert.assertEquals(LTSminLTLParser.isValidIOFormula(formula), expectedValidity);
+    }
+
+    @Test(dataProvider = "custom")
+    public void testCustomFormulae(String formula, boolean expectedValidity) {
+        final Set<String> labels = Set.of("glucose2", "o_1", "_o", "Xinput");
+        Assert.assertEquals(LTSminLTLParser.isValidIOFormula(formula, labels), expectedValidity);
+        Assert.assertFalse(LTSminLTLParser.isValidIOFormula(formula));
     }
 }

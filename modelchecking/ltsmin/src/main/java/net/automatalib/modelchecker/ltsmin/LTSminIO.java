@@ -19,12 +19,15 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Collection;
 
+import net.automatalib.alphabet.Alphabet;
 import net.automatalib.alphabet.impl.Alphabets;
 import net.automatalib.automaton.transducer.MealyMachine;
 import net.automatalib.automaton.transducer.impl.CompactMealy;
+import net.automatalib.common.util.mapping.Mapping;
 import net.automatalib.exception.FormatException;
 import net.automatalib.serialization.etf.writer.Mealy2ETFWriterIO;
 import net.automatalib.serialization.fsm.parser.FSM2MealyParserIO;
+import net.automatalib.util.automaton.transducer.MealyFilter;
 
 /**
  * A model checker using LTSmin for Mealy machines using synchronous edge semantics.
@@ -51,6 +54,28 @@ public interface LTSminIO<I, O, R> extends LTSminMealy<I, O, R> {
     @Override
     default void mealy2ETF(MealyMachine<?, I, ?, O> automaton, Collection<? extends I> inputs, File etf)
             throws IOException {
-        Mealy2ETFWriterIO.<I, O>getInstance().writeModel(etf, automaton, Alphabets.fromCollection(inputs));
+        getETFWriter().writeModel(etf, automaton, Alphabets.fromCollection(inputs));
+    }
+
+    @Override
+    default void automaton2ETF(MealyMachine<?, I, ?, O> machine, Collection<? extends I> inputs, File etf)
+            throws IOException {
+        if (getETFWriter().getLabelNames().isEmpty()) {
+            LTSminMealy.super.automaton2ETF(machine, inputs, etf);
+        } else {
+            writeFiltered(machine, Alphabets.fromCollection(inputs), etf);
+        }
+    }
+
+    private <S> void writeFiltered(MealyMachine<S, I, ?, O> machine, Alphabet<I> inputs, File etf) throws IOException {
+        final CompactMealy<I, O> copy = new CompactMealy<>(inputs);
+        final Mapping<S, Integer> mapping =
+                MealyFilter.filterByOutput(machine, inputs, copy, o -> !getSkipOutputs().contains(o));
+        final int[] ids = LTSminUtil.originalIds(machine, mapping, copy.size());
+        getETFWriter().withStateIds(i -> ids[i]).writeModel(etf, copy, inputs);
+    }
+
+    default Mealy2ETFWriterIO<I, O> getETFWriter() {
+        return Mealy2ETFWriterIO.getInstance();
     }
 }

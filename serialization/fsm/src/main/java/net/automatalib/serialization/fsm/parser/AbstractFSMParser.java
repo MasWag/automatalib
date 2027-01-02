@@ -258,8 +258,9 @@ public abstract class AbstractFSMParser<I> {
                     break;
                 }
             }
-            while (streamTokenizer.nextToken() != StreamTokenizer.TT_EOL) {
-                // consume all tokens until EOL is reached
+            while (streamTokenizer.nextToken() != StreamTokenizer.TT_EOL &&
+                   streamTokenizer.ttype != StreamTokenizer.TT_EOF) {
+                // The final transition need not end with a newline.
             }
             partLineNumber++;
         }

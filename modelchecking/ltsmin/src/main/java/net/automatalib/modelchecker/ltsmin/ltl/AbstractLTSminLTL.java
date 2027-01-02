@@ -19,8 +19,11 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.modelchecker.ltsmin.AbstractLTSmin;
 import net.automatalib.modelchecker.ltsmin.LTSminVersion;
 import net.automatalib.modelchecking.Lasso;
@@ -123,6 +126,18 @@ public abstract class AbstractLTSminLTL<I, A, L extends Lasso<I, ?>> extends Abs
 
         static <O> Collection<? super O> skipOutputs() {
             return Collections.emptyList();
+        }
+
+        static Map<String, ? extends Function<Integer, ?>> stateLabels() {
+            return Map.of();
+        }
+
+        static <I, T> Map<String, ? extends BiFunction<Integer, TransitionEdge<I, T>, ?>> transitionLabels() {
+            return Map.of();
+        }
+
+        static <O> Map<String, ? extends Function<? super O, ?>> outputLabels() {
+            return Collections.emptyMap();
         }
     }
 }

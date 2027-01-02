@@ -18,11 +18,14 @@ package net.automatalib.modelchecker.ltsmin.ltl;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import de.learnlib.tooling.annotation.builder.GenerateBuilder;
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.fsa.impl.CompactDFA;
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.exception.FormatException;
 import net.automatalib.exception.ModelCheckingException;
 import net.automatalib.modelchecker.ltsmin.LTSminDFA;
@@ -30,6 +33,7 @@ import net.automatalib.modelchecker.ltsmin.LTSminLTLParser;
 import net.automatalib.modelchecking.Lasso.DFALasso;
 import net.automatalib.modelchecking.ModelCheckerLasso.DFAModelCheckerLasso;
 import net.automatalib.modelchecking.impl.DFALassoImpl;
+import net.automatalib.serialization.etf.writer.DFA2ETFWriter;
 import net.automatalib.serialization.fsm.parser.FSM2DFAParser;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.slf4j.Logger;
@@ -56,14 +60,31 @@ public class LTSminLTLDFA<I> extends AbstractLTSminLTL<I, DFA<?, I>, DFALasso<I>
      */
     public static final String LABEL_VALUE = "accept";
 
-    @GenerateBuilder(defaults = AbstractLTSminLTL.BuilderDefaults.class)
+    private final DFA2ETFWriter<I> writer;
+
     public LTSminLTLDFA(boolean keepFiles, Function<String, I> string2Input, int minimumUnfolds, double multiplier) {
+        this(keepFiles, string2Input, minimumUnfolds, multiplier, Map.of(), Map.of());
+    }
+
+    @GenerateBuilder(defaults = AbstractLTSminLTL.BuilderDefaults.class)
+    public LTSminLTLDFA(boolean keepFiles,
+                        Function<String, I> string2Input,
+                        int minimumUnfolds,
+                        double multiplier,
+                        Map<String, ? extends Function<Integer, ?>> stateLabels,
+                        Map<String, ? extends BiFunction<Integer, TransitionEdge<I, Integer>, ?>> transitionLabels) {
         super(keepFiles, string2Input, minimumUnfolds, multiplier);
+        this.writer = DFA2ETFWriter.withLabels(stateLabels, transitionLabels);
+    }
+
+    @Override
+    public DFA2ETFWriter<I> getETFWriter() {
+        return writer;
     }
 
     @Override
     protected void verifyFormula(String formula) throws FormatException {
-        LTSminLTLParser.requireValidLetterFormula(formula);
+        LTSminLTLParser.requireValidLetterFormula(formula, writer.getLabelNames());
     }
 
     /**

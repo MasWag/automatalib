@@ -15,15 +15,18 @@
  */
 package net.automatalib.serialization.etf.writer;
 
-import java.io.OutputStream;
-import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 import net.automatalib.alphabet.Alphabet;
+import net.automatalib.automaton.DeterministicAutomaton;
 import net.automatalib.automaton.concept.StateIDs;
+import net.automatalib.automaton.graph.TransitionEdge;
 import net.automatalib.automaton.transducer.MealyMachine;
-import net.automatalib.common.util.IOUtil;
 import net.automatalib.common.util.Pair;
 
 /**
@@ -38,139 +41,101 @@ import net.automatalib.common.util.Pair;
  */
 public final class Mealy2ETFWriterAlternating<I, O> extends AbstractETFWriter<I, MealyMachine<?, I, ?, O>> {
 
+    private static final String LETTER = "letter";
+    private static final Map<String, BiFunction<State, TransitionEdge<Symbol, State>, ?>> LABELS =
+            Map.of(LETTER, (s, edge) -> edge.input());
     private static final Mealy2ETFWriterAlternating<?, ?> INSTANCE = new Mealy2ETFWriterAlternating<>();
 
     private Mealy2ETFWriterAlternating() {
-        // prevent instantiation
+        super(new Labels<>(LABELS, (pw, data) -> {
+            final AlternatingAutomaton model = toAlternatingAutomaton(data.model, data.alphabet);
+            writeAutomaton(pw, model, s -> s.transitions.keySet(), Map.of(), LABELS, Map.of(LETTER, model.letters()));
+        }));
     }
 
-    /**
-     * With alternating edge semantics, there are only edges with one label. Both input and output of the Mealy
-     * machine is generalized to a label named 'letter', of type 'letter'.
-     *
-     * @param pw the Writer.
-     */
-    @Override
-    protected void writeEdge(PrintWriter pw) {
-        pw.println("begin edge");
-        pw.println("letter:letter");
-        pw.println("end edge");
-    }
-
-    /**
-     * Write the specific parts of the ETF for Mealy machines with alternating edge semantics.
-     * <p>
-     * Writes:
-     *  - the initial state,
-     *  - the transitions,
-     *  - the valuations for the state ids,
-     *  - the letters from the alphabet.
-     * <p>
-     * Note that in this context, the alphabet that is written to ETF is not just the inputs, it is the union of
-     * inputs and outputs, of type 'letter'.
-     *
-     * @param pw the Writer.
-     * @param mealy the MealyMachine to write to ETF.
-     * @param inputs the alphabet, the input alphabet.
-     */
-    @Override
-    protected void writeETF(PrintWriter pw, MealyMachine<?, I, ?, O> mealy, Alphabet<I> inputs) {
-        writeETFInternal(pw, mealy, inputs);
-    }
-
-    private <S, T> void writeETFInternal(PrintWriter pw, MealyMachine<S, I, T, O> mealy, Alphabet<I> inputs) {
-
-        final StateIDs<S> oldStateIDs = mealy.stateIDs();
-        final S init = mealy.getInitialState();
-
-        // write the initial state, using the bi-map
-        pw.println("begin init");
-        if (init != null) {
-            pw.printf("%d%n", oldStateIDs.getStateId(init));
+    private static <S, I, T, O> AlternatingAutomaton toAlternatingAutomaton(MealyMachine<S, I, T, O> mealy,
+                                                                            Alphabet<I> inputs) {
+        final StateIDs<S> ids = mealy.stateIDs();
+        final List<State> states = new ArrayList<>(mealy.size());
+        for (int i = 0; i < mealy.size(); i++) {
+            states.add(new State(String.valueOf(ids.getState(i))));
         }
-        pw.println("end init");
 
-        // create a (insertion stable) map for transitions containing output
-        final Map<Pair<O, S>, Integer> outputTransitions = new LinkedHashMap<>();
-
-        // create a (insertion stable) map that maps output to integers
-        final Map<O, Integer> outputIndices = new LinkedHashMap<>();
-
-        /*
-         Write the transitions (here is where the horror begins).
-         The key to writing transitions with alternating semantics is that one have of see if appropriate
-         intermediate states, and output transitions have already been created. If this is the case, that state, and
-         output transitions has to be reused.
-         */
-        pw.println("begin trans");
-        for (S s : mealy.getStates()) {
-            for (I i : inputs) {
-                T t = mealy.getTransition(s, i);
-                if (t != null) {
-                    final S n = mealy.getSuccessor(t);
-                    final O o = mealy.getTransitionOutput(t);
-
-                    // construct a triple that serves as a key in the outputTransitions bi-map
-                    final Pair<O, S> outputTransition = Pair.of(o, n);
-
-                    // compute the integer value of the intermediate state (this may be a new state)
-                    final Integer intermediateState = outputTransitions.computeIfAbsent(
-                            outputTransition, ii -> {
-
-                                // the output may also be a new letter in the alphabet.
-                                final Integer outputIndex = outputIndices.computeIfAbsent(
-                                        o,
-                                        iii -> inputs.size() + outputIndices.size());
-
-                                /*
-                                Write the output transition. Note that this will only be done if the output
-                                transition was not written before.
-                                */
-                                final Integer res = mealy.size() + outputTransitions.size();
-                                pw.printf("%d/%d %d%n", res, oldStateIDs.getStateId(n), outputIndex);
-                                return res;
-                            });
-
-                    // always write the input transition to the output transition
-                    pw.printf(
-                            "%d/%d %d%n",
-                            oldStateIDs.getStateId(s),
-                            intermediateState,
-                            inputs.getSymbolIndex(i));
+        // Input and output letters occupy separate indices, even if they have the same spelling.
+        final List<Symbol> letters = new ArrayList<>();
+        for (I input : inputs) {
+            letters.add(new Symbol(input));
+        }
+        final Map<O, Symbol> outputs = new LinkedHashMap<>();
+        final Map<Pair<O, S>, State> intermediate = new HashMap<>();
+        for (S source : mealy.getStates()) {
+            final State from = states.get(ids.getStateId(source));
+            for (int i = 0; i < inputs.size(); i++) {
+                final T transition = mealy.getTransition(source, inputs.getSymbol(i));
+                if (transition == null) {
+                    continue;
                 }
+
+                final S target = mealy.getSuccessor(transition);
+                final O output = mealy.getTransitionOutput(transition);
+                // All transitions with the same output and successor share their second step.
+                final State via = intermediate.computeIfAbsent(Pair.of(output, target), key -> {
+                    final Symbol letter = outputs.computeIfAbsent(output, Symbol::new);
+                    final State state = new State("(" + output + "," + target + ")");
+                    state.transitions.put(letter, states.get(ids.getStateId(target)));
+                    states.add(state);
+                    return state;
+                });
+                from.transitions.put(letters.get(i), via);
             }
         }
-        pw.println("end trans");
-
-        // write all state ids, including the newly created intermediate states
-        pw.println("begin sort id");
-        for (int i = 0; i < mealy.size(); i++) {
-            pw.printf("\"%s\"%n", oldStateIDs.getState(i));
-        }
-
-        for (Pair<O, S> t : outputTransitions.keySet()) {
-            pw.printf("\"(%s,%s)\"%n", t.getFirst(), t.getSecond());
-        }
-        pw.println("end sort");
-
-        // write all the letters in the new alphabet
-        pw.println("begin sort letter");
-        inputs.forEach(i -> pw.printf("\"%s\"%n", i));
-        for (O o : outputIndices.keySet()) {
-            pw.printf("\"%s\"%n", o);
-        }
-        pw.println("end sort");
-    }
-
-    @Override
-    public void writeModel(OutputStream os, MealyMachine<?, I, ?, O> model, Alphabet<I> alphabet) {
-        try (PrintWriter pw = new PrintWriter(IOUtil.asNonClosingUTF8Writer(os))) {
-            write(pw, model, alphabet);
-        }
+        letters.addAll(outputs.values());
+        final S initial = mealy.getInitialState();
+        final State start = initial == null ? null : states.get(ids.getStateId(initial));
+        return new AlternatingAutomaton(List.copyOf(states), start, letters);
     }
 
     @SuppressWarnings("unchecked")
     public static <I, O> Mealy2ETFWriterAlternating<I, O> getInstance() {
         return (Mealy2ETFWriterAlternating<I, O>) INSTANCE;
+    }
+
+    private static final class State {
+
+        private final String name;
+        private final Map<Symbol, State> transitions = new LinkedHashMap<>();
+
+        State(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private record AlternatingAutomaton(List<State> states, State initial, List<Symbol> letters)
+            implements DeterministicAutomaton<State, Symbol, State> {
+
+        @Override
+        public List<State> getStates() {
+            return states;
+        }
+
+        @Override
+        public State getInitialState() {
+            return initial;
+        }
+
+        @Override
+        public State getTransition(State state, Symbol input) {
+            return state.transitions.get(input);
+        }
+
+        @Override
+        public State getSuccessor(State transition) {
+            return transition;
+        }
     }
 }

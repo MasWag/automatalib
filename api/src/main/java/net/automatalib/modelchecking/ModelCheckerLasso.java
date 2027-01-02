@@ -17,8 +17,10 @@ package net.automatalib.modelchecking;
 
 import net.automatalib.automaton.fsa.DFA;
 import net.automatalib.automaton.transducer.MealyMachine;
+import net.automatalib.automaton.transducer.MooreMachine;
 import net.automatalib.modelchecking.Lasso.DFALasso;
 import net.automatalib.modelchecking.Lasso.MealyLasso;
+import net.automatalib.modelchecking.Lasso.MooreLasso;
 
 /**
  * A model checker where the counterexample is a lasso.
@@ -94,4 +96,8 @@ public interface ModelCheckerLasso<I, A, P, R extends Lasso<I, ?>> extends Model
     interface MealyModelCheckerLasso<I, O, P>
             extends ModelCheckerLasso<I, MealyMachine<?, I, ?, O>, P, MealyLasso<I, O>>,
                     MealyModelChecker<I, O, P, MealyLasso<I, O>> {}
+
+    interface MooreModelCheckerLasso<I, O, P>
+            extends ModelCheckerLasso<I, MooreMachine<?, I, ?, O>, P, MooreLasso<I, O>>,
+                    MooreModelChecker<I, O, P, MooreLasso<I, O>> {}
 }
